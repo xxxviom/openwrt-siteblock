@@ -192,7 +192,7 @@ macs_u=$(sort -u "$W/macs" | tr '\n' ',' | sed 's/,$//; s/,/, /g')
 {
 	echo "table inet $TABLE {"
 	cat "$W/sets"
-	echo "	chain fwd {"
+	echo "	chain sb_fwd {"
 	echo "		type filter hook forward priority -5; policy accept;"
 	cat "$W/chain"
 	if [ "$force_dns" = 1 ]; then
@@ -202,7 +202,7 @@ macs_u=$(sort -u "$W/macs" | tr '\n' ',' | sed 's/,$//; s/,/, /g')
 	echo "	}"
 	if [ "$force_dns" = 1 ]; then
 		lan_if="$(uci -q get network.lan.device)"; [ -n "$lan_if" ] || lan_if=br-lan
-		echo "	chain dnsredir {"
+		echo "	chain sb_dnsredir {"
 		echo "		type nat hook prerouting priority -105; policy accept;"
 		echo "		$fscope iifname \"$lan_if\" udp dport 53 redirect to :53"
 		echo "		$fscope iifname \"$lan_if\" tcp dport 53 redirect to :53"

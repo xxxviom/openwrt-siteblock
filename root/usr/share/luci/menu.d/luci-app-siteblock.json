@@ -1,0 +1,14 @@
+{
+	"admin/network/siteblock": {
+		"title": "Блокировка сайтов",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "siteblock/settings"
+		},
+		"depends": {
+			"acl": [ "luci-app-siteblock" ],
+			"uci": { "siteblock": true }
+		}
+	}
+}

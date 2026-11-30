@@ -1,0 +1,17 @@
+{
+	"luci-app-siteblock": {
+		"description": "Grant access to site blocker settings",
+		"read": {
+			"uci": [ "siteblock" ],
+			"file": {
+				"/usr/bin/siteblock-apply": [ "exec" ]
+			},
+			"ubus": {
+				"luci-rpc": [ "getHostHints" ]
+			}
+		},
+		"write": {
+			"uci": [ "siteblock" ]
+		}
+	}
+}

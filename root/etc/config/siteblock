@@ -1,0 +1,2 @@
+config main 'main'
+	option force_dns '1'

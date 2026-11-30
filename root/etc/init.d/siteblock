@@ -1,0 +1,20 @@
+#!/bin/sh /etc/rc.common
+
+START=18
+USE_PROCD=1
+
+start_service() {
+	/usr/bin/siteblock-apply
+}
+
+stop_service() {
+	/usr/bin/siteblock-apply stop
+}
+
+reload_service() {
+	/usr/bin/siteblock-apply
+}
+
+service_triggers() {
+	procd_add_reload_trigger siteblock
+}

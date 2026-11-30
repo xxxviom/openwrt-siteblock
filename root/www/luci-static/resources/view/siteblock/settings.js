@@ -93,11 +93,11 @@ return view.extend({
 		o.tableonly = true;
 		o.textvalue = function(sid) {
 			var l = uci.get('siteblock', sid, 'label');
-			if (l) return l;
 			var d = uci.get('siteblock', sid, 'domain') || [];
 			if (!Array.isArray(d)) d = String(d).split(/\s+/);
 			var hit = PRESETS.filter(function(p) { return d.indexOf(p.domains[0]) >= 0; })[0];
-			return hit ? hit.name : (d[0] || _('Без названия'));
+			var title = l || (hit ? hit.name : (d[0] || _('Без названия')));
+			return E('span', { 'style': 'font-size:1.4em;font-weight:700;line-height:1.3' }, title);
 		};
 
 		o = s.option(form.Value, 'label', _('Своё название (необязательно)'));
@@ -174,10 +174,6 @@ return view.extend({
 		o = s.option(form.DummyValue, '_status', _('Состояние'));
 		o.cfgvalue = function() { return status || '—'; };
 
-		return m.render().then(function(node) {
-			node.appendChild(E('style', {},
-				'.td[data-name="_title"] { font-size: 1.35em; font-weight: 700; }'));
-			return node;
-		});
+		return m.render();
 	}
 });

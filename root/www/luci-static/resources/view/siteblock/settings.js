@@ -76,7 +76,7 @@ return view.extend({
 					var p = PRESETS.filter(function(x) { return x.id === sel.value; })[0];
 					var cfg = self.uciconfig || self.map.config;
 					var sid = self.map.data.add(cfg, 'rule', null);
-					self.map.data.set(cfg, sid, 'name', p ? p.name : _('Новое правило'));
+					self.map.data.set(cfg, sid, 'label', p ? p.name : _('Новое правило'));
 					self.map.data.set(cfg, sid, 'enabled', '1');
 					self.map.data.set(cfg, sid, 'all', '1');
 					if (p && p.domains) self.map.data.set(cfg, sid, 'domain', p.domains.slice());
@@ -88,7 +88,7 @@ return view.extend({
 			return E('div', { 'class': 'cbi-section-create' }, [ sel, btn ]);
 		};
 
-		o = s.option(form.Value, 'name', _('Сервис'));
+		o = s.option(form.Value, 'label', _('Сервис'));
 		o.rmempty = false;
 		o.editable = true;
 

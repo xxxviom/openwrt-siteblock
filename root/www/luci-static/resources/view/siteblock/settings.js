@@ -90,6 +90,7 @@ return view.extend({
 		};
 
 		o = s.option(form.DummyValue, '_title', _('Название'));
+		o.tableonly = true;
 		o.textvalue = function(sid) {
 			var l = uci.get('siteblock', sid, 'label');
 			if (l) return l;
@@ -104,6 +105,7 @@ return view.extend({
 		o.modalonly = true;
 
 		o = s.option(form.DummyValue, '_sites', _('Сайты'));
+		o.tableonly = true;
 		o.rawhtml = false;
 		o.textvalue = function(sid) {
 			var d = uci.get('siteblock', sid, 'domain') || [];
@@ -172,6 +174,10 @@ return view.extend({
 		o = s.option(form.DummyValue, '_status', _('Состояние'));
 		o.cfgvalue = function() { return status || '—'; };
 
-		return m.render();
+		return m.render().then(function(node) {
+			node.appendChild(E('style', {},
+				'.td[data-name="_title"] { font-size: 1.35em; font-weight: 700; }'));
+			return node;
+		});
 	}
 });

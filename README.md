@@ -9,16 +9,53 @@
 - защита от обхода через сторонний DNS (перенаправление :53, блокировка DoT :853)
 - отдельная таблица nftables `inet siteblock`, конфиг firewall не затрагивается
 
-## Установка
+## Установка с компьютера
 
-```sh
-scp install-siteblock.sh root@192.168.1.1:/tmp/
-ssh root@192.168.1.1 sh /tmp/install-siteblock.sh
+Копировать файл на роутер вручную не нужно: установщик передаётся по SSH одной командой.
+Нужен SSH-доступ к роутеру под `root` (на OpenWrt он включён по умолчанию).
+
+1. Скачайте [`install-siteblock.sh`](install-siteblock.sh) в любую папку.
+2. Откройте терминал в этой папке и выполните (замените `192.168.1.1` на адрес вашего роутера).
+
+**Windows** — в `cmd`, не в PowerShell (в PowerShell оператор `<` не работает):
+
+```
+ssh root@192.168.1.1 "tr -d '\r' > /tmp/i.sh && sh /tmp/i.sh; rm -f /tmp/i.sh" < install-siteblock.sh
 ```
 
-Удаление: `sh install-siteblock.sh uninstall`.
+**Linux / macOS:**
 
-`install-siteblock.sh` собирается из каталога `root/` (все файлы встроены в один скрипт).
+```sh
+ssh root@192.168.1.1 "tr -d '\r' > /tmp/i.sh && sh /tmp/i.sh; rm -f /tmp/i.sh" < install-siteblock.sh
+```
+
+`tr -d '\r'` убирает символы конца строки Windows (CRLF), иначе скрипт может не запуститься.
+В конце появится строка «Готово: LuCI → Network → Блокировка сайтов».
+
+3. Откройте LuCI и обновите страницу (Ctrl+F5): **Network → Блокировка сайтов**.
+4. Выберите сервис в списке → **Добавить** → проверьте тумблеры → **Сохранить и применить**.
+
+Если пункта нет в меню, выполните на роутере `rm -rf /tmp/luci-*; /etc/init.d/rpcd restart` и обновите страницу.
+
+### Установка прямо с GitHub (репозиторий публичный, на роутере есть HTTPS)
+
+```sh
+ssh root@192.168.1.1 "wget -qO /tmp/i.sh https://raw.githubusercontent.com/xxxviom/openwrt-siteblock/main/install-siteblock.sh && sh /tmp/i.sh; rm -f /tmp/i.sh"
+```
+
+### Обновление
+
+Повторите ту же команду с новым `install-siteblock.sh`. Ваши правила сохраняются.
+
+### Удаление
+
+Та же команда, но `sh /tmp/i.sh uninstall` вместо `sh /tmp/i.sh`. Настройки остаются в `/etc/config/siteblock`.
+
+### Проверка
+
+- `siteblock-apply status` на роутере — сколько правил активно;
+- `nft list table inet siteblock` — загруженные правила;
+- с устройства откройте заблокированный сайт — он не должен загружаться.
 
 ## Ограничения
 

@@ -89,8 +89,8 @@ return view.extend({
 			return E('div', { 'class': 'cbi-section-create' }, [ sel, btn ]);
 		};
 
-		o = s.option(form.Value, 'label', _('Сервис'));
-		o.rmempty = false;
+		o = s.option(form.Value, 'label', _('Название'));
+		o.optional = true;
 		o.editable = true;
 
 		o = s.option(form.DummyValue, '_sites', _('Сайты'));

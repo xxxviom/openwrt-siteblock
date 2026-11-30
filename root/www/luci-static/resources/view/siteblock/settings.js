@@ -173,6 +173,11 @@ return view.extend({
 		o.default = '1';
 		o.rmempty = false;
 
+		o = s.option(form.Flag, 'block_doh', _('Блокировать публичные DNS-серверы'),
+			_('Закрывает обход через DNS-over-HTTPS и «Частный DNS» (Google, Cloudflare, Quad9, AdGuard и др.). Рекомендуется держать включённым.'));
+		o.default = '1';
+		o.rmempty = false;
+
 		o = s.option(form.DummyValue, '_status', _('Состояние'));
 		o.cfgvalue = function() { return status || '—'; };
 

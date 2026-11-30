@@ -22,6 +22,11 @@ STAT="$TMPD/siteblock.stat"
 W="$TMPD/siteblock.work"
 CRONLINE='* * * * * /usr/bin/siteblock-apply cron'
 
+# публичные DNS-серверы, через которые устройства обходят роутер (DoH/DoT/DoH3)
+DOH4="8.8.8.8, 8.8.4.4, 1.1.1.1, 1.0.0.1, 9.9.9.9, 149.112.112.112, 208.67.222.222, 208.67.220.220, 94.140.14.14, 94.140.15.15, 76.76.2.0, 76.76.10.0"
+DOH6="2001:4860:4860::8888, 2001:4860:4860::8844, 2606:4700:4700::1111, 2606:4700:4700::1001, 2620:fe::fe, 2620:fe::9, 2a10:50c0::ad1:ff, 2a10:50c0::ad2:ff"
+DOH_HOSTS="dns.google dns.google.com cloudflare-dns.com mozilla.cloudflare-dns.com chrome.cloudflare-dns.com one.one.one.one dns.quad9.net dns9.quad9.net dns10.quad9.net dns11.quad9.net doh.opendns.com dns.adguard.com dns.adguard-dns.com dns.nextdns.io doh.cleanbrowsing.org doh.dns.sb"
+
 nftset_supported() { dnsmasq --version 2>/dev/null | grep -qw nftset; }
 restart_dnsmasq() { pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq restart >/dev/null 2>&1; }
 
@@ -141,6 +146,7 @@ nfs=0; nftset_supported && nfs=1
 
 config_load siteblock
 config_get_bool force_dns main force_dns 1
+config_get_bool block_doh main block_doh 1
 config_foreach handle_rule rule
 
 if [ "$has_sched" = 1 ]; then cron_ctl on; else cron_ctl off; fi
@@ -150,6 +156,11 @@ if [ "$active" -eq 0 ]; then
 	clear_rules; rm -rf "$W"; exit 0
 fi
 
+if [ "$block_doh" = 1 ] && [ "$any_all" -eq 1 ]; then
+	for d in $DOH_HOSTS; do echo "address=/$d/" >> "$W/dns"; done
+fi
+
+if [ "$any_all" -eq 1 ]; then fscope=""; else fscope="ether saddr { $(sort -u "$W/macs" | tr '\n' ',' | sed 's/,$//; s/,/, /g') }"; fi
 macs_u=$(sort -u "$W/macs" | tr '\n' ',' | sed 's/,$//; s/,/, /g')
 {
 	echo "table inet $TABLE {"
@@ -158,8 +169,11 @@ macs_u=$(sort -u "$W/macs" | tr '\n' ',' | sed 's/,$//; s/,/, /g')
 	echo "		type filter hook forward priority -5; policy accept;"
 	cat "$W/chain"
 	if [ "$force_dns" = 1 ]; then
-		if [ "$any_all" -eq 1 ]; then fscope=""; else fscope="ether saddr { $macs_u }"; fi
 		echo "		$fscope tcp dport 853 reject"
+	fi
+	if [ "$block_doh" = 1 ]; then
+		echo "		$fscope ip daddr { $DOH4 } meta l4proto { tcp, udp } th dport { 443, 853 } reject"
+		echo "		$fscope ip6 daddr { $DOH6 } meta l4proto { tcp, udp } th dport { 443, 853 } reject"
 	fi
 	echo "	}"
 	if [ "$force_dns" = 1 ]; then

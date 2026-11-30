@@ -17,7 +17,7 @@ var callHostHints = rpc.declare({
 var PRESETS = [
 	{ id: 'youtube',   name: 'YouTube',   domains: [ 'youtube.com', 'youtu.be', 'googlevideo.com', 'ytimg.com', 'youtube-nocookie.com', 'youtubei.googleapis.com' ] },
 	{ id: 'roblox',    name: 'Roblox',    domains: [ 'roblox.com', 'rbxcdn.com', 'rbx.com', 'robloxlabs.com' ], ip4: [ '128.116.0.0/16' ] },
-	{ id: 'tiktok',    name: 'TikTok',    domains: [ 'tiktok.com', 'tiktokv.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'byteoversea.com', 'ibytedtos.com', 'muscdn.com' ] },
+	{ id: 'tiktok',    name: 'TikTok',    sni: [ 'tiktokcdn', 'tiktokv', 'tiktok.com', 'byteoversea', 'ibytedtos', 'muscdn.com' ], domains: [ 'tiktok.com', 'tiktokv.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'byteoversea.com', 'ibytedtos.com', 'muscdn.com' ] },
 	{ id: 'instagram', name: 'Instagram', domains: [ 'instagram.com', 'cdninstagram.com' ] },
 	{ id: 'facebook',  name: 'Facebook',  domains: [ 'facebook.com', 'fbcdn.net', 'fb.com', 'messenger.com' ] },
 	{ id: 'discord',   name: 'Discord',   domains: [ 'discord.com', 'discord.gg', 'discordapp.com', 'discordapp.net', 'discord.media' ] },
@@ -82,6 +82,10 @@ return view.extend({
 					self.map.data.set(cfg, sid, 'all', '1');
 					if (p && p.domains) self.map.data.set(cfg, sid, 'domain', p.domains.slice());
 					if (p && p.ip4) self.map.data.set(cfg, sid, 'ip4', p.ip4.slice());
+					if (p) {
+						var sni = p.sni || (p.domains || []).filter(function(d) { return d.length >= 9; });
+						if (sni.length) self.map.data.set(cfg, sid, 'sni', sni.slice());
+					}
 					return self.map.save(null, true);
 				})
 			}, _('Добавить'));
@@ -146,6 +150,15 @@ return view.extend({
 			_('Для сервисов, которые подключаются напрямую по IP (например, игровые серверы).'));
 		o.modalonly = true;
 		o.datatype = 'cidr4';
+
+		o = s.option(form.DynamicList, 'sni', _('Имена в TLS (SNI)'),
+			_('Блокирует соединения, в которых приложение называет такое имя сервера, даже если оно подключается по готовому IP-адресу. ' +
+			  'Нужны пакеты kmod-ipt-filter и iptables-mod-filter. Не добавляйте короткие слова: они могут совпасть с посторонними сайтами.'));
+		o.modalonly = true;
+		o.placeholder = 'tiktokcdn';
+		o.validate = function(section_id, value) {
+			return (value === '' || /^[A-Za-z0-9._-]+$/.test(value)) ? true : _('Только буквы, цифры, точка, дефис, подчёркивание');
+		};
 
 		o = s.option(form.Value, 'start_time', _('Блокировать с'),
 			_('Необязательно. Пусто — круглосуточно.'));

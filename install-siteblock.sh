@@ -73,6 +73,18 @@ DOH4="8.8.8.8, 8.8.4.4, 1.1.1.1, 1.0.0.1, 9.9.9.9, 149.112.112.112, 208.67.222.2
 DOH6="2001:4860:4860::8888, 2001:4860:4860::8844, 2606:4700:4700::1111, 2606:4700:4700::1001, 2620:fe::fe, 2620:fe::9, 2a10:50c0::ad1:ff, 2a10:50c0::ad2:ff"
 DOH_HOSTS="dns.google dns.google.com cloudflare-dns.com mozilla.cloudflare-dns.com chrome.cloudflare-dns.com one.one.one.one dns.quad9.net dns9.quad9.net dns10.quad9.net dns11.quad9.net doh.opendns.com dns.adguard.com dns.adguard-dns.com dns.nextdns.io doh.cleanbrowsing.org doh.dns.sb"
 
+sni_supported() { command -v iptables >/dev/null 2>&1 && iptables -m string --help >/dev/null 2>&1; }
+
+ipt_clear() {
+	local t
+	for t in iptables ip6tables; do
+		command -v $t >/dev/null 2>&1 || continue
+		$t -D FORWARD -j SITEBLOCK 2>/dev/null
+		$t -F SITEBLOCK 2>/dev/null
+		$t -X SITEBLOCK 2>/dev/null
+	done
+}
+
 nftset_supported() { dnsmasq --version 2>/dev/null | grep -qw nftset; }
 restart_dnsmasq() { pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq restart >/dev/null 2>&1; }
 
@@ -87,6 +99,7 @@ cron_ctl() {
 clear_rules() {
 	if [ -f "$DNSCONF" ] || [ -f "$OLDCONF" ]; then rm -f "$DNSCONF" "$OLDCONF"; restart_dnsmasq; fi
 	nft delete table inet $TABLE 2>/dev/null
+	ipt_clear
 	rm -f "$STATE"
 }
 
@@ -98,7 +111,8 @@ case "$1" in
 	status)
 		act=0; tot=0; [ -f "$STAT" ] && . "$STAT"
 		if nftset_supported; then n="да"; else n="нет (нужен dnsmasq-full)"; fi
-		echo "Активных правил сейчас: $act из $tot. Блокировка доменов у отдельных устройств: $n"
+		if sni_supported; then q="да"; else q="нет (apk add kmod-ipt-filter iptables-mod-filter)"; fi
+		echo "Активных правил сейчас: $act из $tot. Блокировка доменов у отдельных устройств: $n. Блокировка по имени в TLS (SNI): $q"
 		exit 0 ;;
 esac
 
@@ -135,7 +149,7 @@ in_schedule() {
 
 # ---------- правила ----------
 handle_rule() {
-	local sid="$1" enabled all macs domains nets st sp wd m d n ml nl
+	local sid="$1" enabled all macs domains nets st sp wd m d n ml nl k sni
 	total=$((total + 1))
 	config_get_bool enabled "$sid" enabled 1
 	[ "$enabled" = 1 ] || return 0
@@ -162,6 +176,16 @@ handle_rule() {
 		scope="ether saddr { $ml }"
 	fi
 
+	config_get sni "$sid" sni ""
+	for k in $sni; do
+		case "$k" in ""|-*|*[!A-Za-z0-9._-]*) continue ;; esac
+		if [ "$all" = 1 ]; then
+			echo "all $k" >> "$W/sni"
+		else
+			for m in $macs; do echo "$(echo "$m" | tr 'A-Z' 'a-z') $k" >> "$W/sni"; done
+		fi
+	done
+
 	if [ -n "$nets" ]; then
 		nl=""
 		for n in $nets; do nl="${nl:+$nl, }$n"; done
@@ -186,7 +210,7 @@ handle_rule() {
 }
 
 rm -rf "$W"; mkdir -p "$W"
-: > "$W/sets"; : > "$W/chain"; : > "$W/dns"; : > "$W/macs"
+: > "$W/sets"; : > "$W/chain"; : > "$W/dns"; : > "$W/macs"; : > "$W/sni"
 total=0; active=0; any_all=0; has_sched=0
 nfs=0; nftset_supported && nfs=1
 
@@ -233,8 +257,9 @@ macs_u=$(sort -u "$W/macs" | tr '\n' ',' | sed 's/,$//; s/,/, /g')
 	echo "}"
 } > "$W/nft"
 
-new=$(cat "$W/nft" "$W/dns" | md5sum | cut -d' ' -f1)
-if [ "$1" = cron ] && [ "$new" = "$(cat "$STATE" 2>/dev/null)" ] && nft list table inet $TABLE >/dev/null 2>&1; then
+new=$(cat "$W/nft" "$W/dns" "$W/sni" | md5sum | cut -d' ' -f1)
+if [ "$1" = cron ] && [ "$new" = "$(cat "$STATE" 2>/dev/null)" ] && nft list table inet $TABLE >/dev/null 2>&1 \
+	&& { [ ! -s "$W/sni" ] || iptables -S SITEBLOCK >/dev/null 2>&1; }; then
 	rm -rf "$W"; exit 0
 fi
 
@@ -251,6 +276,26 @@ if [ "$old_dns" != "$new_dns" ]; then
 	[ "$OLDCONF" != "$DNSCONF" ] && rm -f "$OLDCONF"
 	if [ -n "$new_dns" ]; then cp "$W/dns" "$DNSCONF"; else rm -f "$DNSCONF"; fi
 	restart_dnsmasq
+fi
+ipt_clear
+if [ -s "$W/sni" ]; then
+	if sni_supported; then
+		for t in iptables ip6tables; do
+			command -v $t >/dev/null 2>&1 || continue
+			$t -N SITEBLOCK 2>/dev/null
+			$t -I FORWARD 1 -j SITEBLOCK
+			while read -r who kw; do
+				if [ "$who" = all ]; then
+					$t -A SITEBLOCK -p tcp --dport 443 -m string --algo bm --string "$kw" -j REJECT --reject-with tcp-reset
+				else
+					$t -A SITEBLOCK -p tcp --dport 443 -m mac --mac-source "$who" -m string --algo bm --string "$kw" -j REJECT --reject-with tcp-reset 2>/dev/null \
+						|| echo "siteblock: для устройства $who нужен модуль mac (apk add kmod-ipt-extra iptables-mod-extra)" >&2
+				fi
+			done < "$W/sni"
+		done
+	else
+		echo "siteblock: блокировка по SNI недоступна (apk add kmod-ipt-filter iptables-mod-filter)" >&2
+	fi
 fi
 echo "$new" > "$STATE"
 rm -rf "$W"
@@ -314,7 +359,7 @@ var callHostHints = rpc.declare({
 var PRESETS = [
 	{ id: 'youtube',   name: 'YouTube',   domains: [ 'youtube.com', 'youtu.be', 'googlevideo.com', 'ytimg.com', 'youtube-nocookie.com', 'youtubei.googleapis.com' ] },
 	{ id: 'roblox',    name: 'Roblox',    domains: [ 'roblox.com', 'rbxcdn.com', 'rbx.com', 'robloxlabs.com' ], ip4: [ '128.116.0.0/16' ] },
-	{ id: 'tiktok',    name: 'TikTok',    domains: [ 'tiktok.com', 'tiktokv.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'byteoversea.com', 'ibytedtos.com', 'muscdn.com' ] },
+	{ id: 'tiktok',    name: 'TikTok',    sni: [ 'tiktokcdn', 'tiktokv', 'tiktok.com', 'byteoversea', 'ibytedtos', 'muscdn.com' ], domains: [ 'tiktok.com', 'tiktokv.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'byteoversea.com', 'ibytedtos.com', 'muscdn.com' ] },
 	{ id: 'instagram', name: 'Instagram', domains: [ 'instagram.com', 'cdninstagram.com' ] },
 	{ id: 'facebook',  name: 'Facebook',  domains: [ 'facebook.com', 'fbcdn.net', 'fb.com', 'messenger.com' ] },
 	{ id: 'discord',   name: 'Discord',   domains: [ 'discord.com', 'discord.gg', 'discordapp.com', 'discordapp.net', 'discord.media' ] },
@@ -379,6 +424,10 @@ return view.extend({
 					self.map.data.set(cfg, sid, 'all', '1');
 					if (p && p.domains) self.map.data.set(cfg, sid, 'domain', p.domains.slice());
 					if (p && p.ip4) self.map.data.set(cfg, sid, 'ip4', p.ip4.slice());
+					if (p) {
+						var sni = p.sni || (p.domains || []).filter(function(d) { return d.length >= 9; });
+						if (sni.length) self.map.data.set(cfg, sid, 'sni', sni.slice());
+					}
 					return self.map.save(null, true);
 				})
 			}, _('Добавить'));
@@ -444,6 +493,15 @@ return view.extend({
 		o.modalonly = true;
 		o.datatype = 'cidr4';
 
+		o = s.option(form.DynamicList, 'sni', _('Имена в TLS (SNI)'),
+			_('Блокирует соединения, в которых приложение называет такое имя сервера, даже если оно подключается по готовому IP-адресу. ' +
+			  'Нужны пакеты kmod-ipt-filter и iptables-mod-filter. Не добавляйте короткие слова: они могут совпасть с посторонними сайтами.'));
+		o.modalonly = true;
+		o.placeholder = 'tiktokcdn';
+		o.validate = function(section_id, value) {
+			return (value === '' || /^[A-Za-z0-9._-]+$/.test(value)) ? true : _('Только буквы, цифры, точка, дефис, подчёркивание');
+		};
+
 		o = s.option(form.Value, 'start_time', _('Блокировать с'),
 			_('Необязательно. Пусто — круглосуточно.'));
 		o.modalonly = true;
@@ -488,4 +546,5 @@ chmod +x /usr/bin/siteblock-apply /etc/init.d/siteblock
 rm -f /tmp/luci-indexcache* ; rm -rf /tmp/luci-modulecache
 /etc/init.d/rpcd restart
 echo "Готово: LuCI → Network → Блокировка сайтов"
+siteblock-apply status || true
 dnsmasq --version 2>/dev/null | grep -qw nftset || echo "Примечание: для блокировки доменов у отдельных устройств нужен dnsmasq-full. Для правил «все устройства» не нужен."

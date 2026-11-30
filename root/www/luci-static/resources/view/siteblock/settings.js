@@ -4,6 +4,7 @@
 'require fs';
 'require rpc';
 'require ui';
+'require uci';
 
 var callHostHints = rpc.declare({
 	object: 'luci-rpc',
@@ -91,6 +92,15 @@ return view.extend({
 		o = s.option(form.Value, 'label', _('Сервис'));
 		o.rmempty = false;
 		o.editable = true;
+
+		o = s.option(form.DummyValue, '_sites', _('Сайты'));
+		o.rawhtml = false;
+		o.textvalue = function(sid) {
+			var d = uci.get('siteblock', sid, 'domain') || [];
+			if (!Array.isArray(d)) d = String(d).split(/\s+/);
+			d = d.filter(function(x) { return x; });
+			return d.length ? d.slice(0, 3).join(', ') + (d.length > 3 ? ' …' : '') : '—';
+		};
 
 		o = s.option(form.Flag, 'enabled', _('Блокировать'));
 		o.default = '1';

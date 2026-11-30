@@ -8,7 +8,15 @@ CRONTAB="${SB_CRONTAB:-/etc/crontabs/root}"
 . "${SB_FUNCS:-/lib/functions.sh}"
 
 TABLE=siteblock
-DNSCONF="$TMPD/dnsmasq.d/siteblock.conf"
+# каталог конфигов, который реально читает dnsmasq (у новых OpenWrt он свой для каждого экземпляра)
+dnsmasq_dir() {
+	local d
+	d=$(grep -h '^conf-dir=' /var/etc/dnsmasq.conf.* 2>/dev/null | head -n1 | cut -d= -f2 | cut -d, -f1)
+	[ -n "$d" ] && echo "$d" || echo "$TMPD/dnsmasq.d"
+}
+DNSDIR="$(dnsmasq_dir)"
+DNSCONF="$DNSDIR/siteblock.conf"
+OLDCONF="$TMPD/dnsmasq.d/siteblock.conf"
 STATE="$TMPD/siteblock.state"
 STAT="$TMPD/siteblock.stat"
 W="$TMPD/siteblock.work"
@@ -26,7 +34,7 @@ cron_ctl() {
 }
 
 clear_rules() {
-	if [ -f "$DNSCONF" ]; then rm -f "$DNSCONF"; restart_dnsmasq; fi
+	if [ -f "$DNSCONF" ] || [ -f "$OLDCONF" ]; then rm -f "$DNSCONF" "$OLDCONF"; restart_dnsmasq; fi
 	nft delete table inet $TABLE 2>/dev/null
 	rm -f "$STATE"
 }
@@ -179,7 +187,8 @@ fi
 old_dns=$(cat "$DNSCONF" 2>/dev/null)
 new_dns=$(cat "$W/dns")
 if [ "$old_dns" != "$new_dns" ]; then
-	mkdir -p "$(dirname "$DNSCONF")"
+	mkdir -p "$DNSDIR"
+	[ "$OLDCONF" != "$DNSCONF" ] && rm -f "$OLDCONF"
 	if [ -n "$new_dns" ]; then cp "$W/dns" "$DNSCONF"; else rm -f "$DNSCONF"; fi
 	restart_dnsmasq
 fi

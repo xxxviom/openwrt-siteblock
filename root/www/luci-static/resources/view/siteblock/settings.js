@@ -89,9 +89,19 @@ return view.extend({
 			return E('div', { 'class': 'cbi-section-create' }, [ sel, btn ]);
 		};
 
-		o = s.option(form.Value, 'label', _('Название'));
+		o = s.option(form.DummyValue, '_title', _('Название'));
+		o.textvalue = function(sid) {
+			var l = uci.get('siteblock', sid, 'label');
+			if (l) return l;
+			var d = uci.get('siteblock', sid, 'domain') || [];
+			if (!Array.isArray(d)) d = String(d).split(/\s+/);
+			var hit = PRESETS.filter(function(p) { return d.indexOf(p.domains[0]) >= 0; })[0];
+			return hit ? hit.name : (d[0] || _('Без названия'));
+		};
+
+		o = s.option(form.Value, 'label', _('Своё название (необязательно)'));
 		o.optional = true;
-		o.editable = true;
+		o.modalonly = true;
 
 		o = s.option(form.DummyValue, '_sites', _('Сайты'));
 		o.rawhtml = false;
